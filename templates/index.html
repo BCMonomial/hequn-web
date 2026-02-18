@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>合群之落 - Web版</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <!-- 消息提示 -->
+    <div id="message" class="message"></div>
+    
+    <!-- 主容器 -->
+<!-- 主容器 -->
+    <div id="app">
+        <h1>合群之落</h1>
+        <p class="subtitle">空枰开局，轮流落子。<br>在棋盘上形成同色三子一线时，将此三子所占据九宫格染为己色。<br>染色格数多者胜。</p>
+        
+        <!-- ============ 昵称输入区（常驻） ============ -->
+        <div class="nickname-section">
+            <div class="nickname-input-group">
+                <input type="text" id="nickname-input" placeholder="输入昵称开始游戏" maxlength="20">
+                <button onclick="submitNickname()" id="login-btn">登录</button>
+            </div>
+            <div id="login-status" class="login-status"></div>
+        </div>
+        
+        <!-- ============ 大厅页面 ============ -->
+        <div id="lobby-page" class="page">
+            <div class="actions">
+                <button onclick="createRoom()">创建房间</button>
+                <button onclick="showJoinRoomInput()">加入房间</button>
+                <button onclick="showSpectateRoomInput()">旁观房间</button>
+            </div>
+        </div>
+        
+        <!-- ============ 等待页面 ============ -->
+        <div id="waiting-page" class="page">
+            <div id="room-id-display"></div>
+            <p class="waiting-text">等待对手加入...</p>
+            <p class="waiting-text">将房间号分享给你的朋友</p>
+            <button onclick="backToLobby()">返回大厅</button>
+        </div>
+        
+        <!-- ============ 游戏页面 ============ -->
+        <div id="game-page" class="page">
+            <!-- 游戏信息栏 -->
+            <div class="game-info">
+                <div class="player-info player1">
+                    <div class="player-name" id="player1-name">玩家1</div>
+                    <div class="player-score" id="player1-score">0</div>
+                </div>
+                
+                <div class="player-info">
+                    <div id="turn-indicator" class="turn-indicator">等待开始...</div>
+                </div>
+                
+                <div class="player-info player2">
+                    <div class="player-name" id="player2-name">玩家2</div>
+                    <div class="player-score" id="player2-score">0</div>
+                </div>
+            </div>
+            
+            <!-- 棋盘 -->
+            <div class="board-container">
+                <div id="board"></div>
+            </div>
+            
+            <!-- 游戏控制 -->
+            <div class="game-controls">
+                <button class="resign-btn" onclick="resign()">认输</button>
+                <button onclick="backToLobby()">离开房间</button>
+            </div>
+        </div>
+    </div>
+    
+    
+    <!-- ============ 加入房间模态框 ============ -->
+    <div id="join-room-modal" class="modal">
+        <div class="modal-content">
+            <h2>加入房间</h2>
+            <p>请输入房间号</p>
+            <input type="text" id="room-id-input" placeholder="4位房间号" maxlength="4">
+            <br>
+            <button onclick="joinRoom()">加入</button>
+            <button onclick="hideModal('join-room-modal')">取消</button>
+        </div>
+    </div>
+
+    <!-- ============ 旁观房间模态框 ============ -->
+    <div id="spectate-room-modal" class="modal">
+        <div class="modal-content">
+            <h2>旁观房间</h2>
+            <p>请输入房间号</p>
+            <input type="text" id="spectate-room-id-input" placeholder="4位房间号" maxlength="4">
+            <br>
+            <button onclick="spectateRoom()">进入旁观</button>
+            <button onclick="hideModal('spectate-room-modal')">取消</button>
+        </div>
+    </div>
+
+    <!-- ============ 游戏结果模态框 ============ -->
+    <div id="result-modal" class="modal result-modal">
+        <div class="modal-content">
+            <h2>游戏结束</h2>
+            <div class="winner-text" id="winner-text"></div>
+            <div class="final-scores" id="final-scores"></div>
+            <button onclick="playAgain()">再来一局</button>
+            <button onclick="backToLobby()">回到首页</button>
+        </div>
+    </div>
+    
+<!-- 加载游戏脚本 -->
+    <script src="{{ url_for('static', filename='js/game.js') }}"></script>
+</body>
+</html>
