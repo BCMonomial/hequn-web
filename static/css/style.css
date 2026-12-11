@@ -181,6 +181,58 @@ input[type="text"]:focus {
     color: var(--text-light);
 }
 
+/* ============ 人机对战选项样式 ============ */
+.ai-option-group {
+    margin: 16px 0;
+    text-align: center;
+}
+
+.ai-option-label {
+    display: block;
+    font-size: 0.95rem;
+    font-weight: bold;
+    color: var(--text-light);
+    margin-bottom: 8px;
+}
+
+.ai-radio-row {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ai-radio-pill {
+    cursor: pointer;
+}
+
+.ai-radio-pill input {
+    display: none;
+}
+
+.ai-radio-pill span {
+    display: inline-block;
+    padding: 8px 14px;
+    border: 2px solid var(--border-color);
+    border-radius: 6px;
+    color: var(--text-dark);
+    background: var(--bg-warm);
+    font-size: 0.95rem;
+    transition: all 0.2s;
+}
+
+.ai-radio-pill input:checked + span {
+    background: var(--active-color);
+    border-color: var(--active-color);
+    color: white;
+    font-weight: bold;
+}
+
+.ai-thinking {
+    color: var(--active-color);
+    font-style: italic;
+}
+
 /* ============ 页面切换 ============ */
 .page {
     display: none;

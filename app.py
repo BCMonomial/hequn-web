@@ -16,6 +16,13 @@ from game_logic import (
     is_board_full,
     determine_winner
 )
+from ai import (
+    ai_nickname,
+    ai_user_id,
+    choose_move as ai_choose_move,
+    is_ai_user,
+    normalize_difficulty,
+)
 
 app = Flask(__name__)
 app.config['JSON_AS_ASCII'] = False  # 支持中文JSON响应
@@ -46,6 +53,89 @@ def get_user_id_from_cookie() -> Optional[str]:
     """从 Cookie 中获取 user_id"""
     return request.cookies.get('game_user_id')
 
+def get_display_name(user_id: Optional[str]) -> str:
+    """获取用户或内置 AI 的展示名称"""
+    if user_id is None:
+        return "平局"
+    if is_ai_user(user_id):
+        diff = user_id.split(":", 1)[1]
+        return ai_nickname(diff)
+    return USERS.get(user_id, "未知玩家")
+
+
+def _apply_move_locked(room_id: str, game: dict, player_id: str, row: int, col: int) -> None:
+    """在持有 data_lock 的前提下执行落子、三连染色与终局判定。"""
+    game["board"][row][col]["occupied"] = player_id
+    game["board"][row][col]["move_number"] = game["turn_count"] + 1
+
+    cells_to_color = check_three_in_line(game["board"], player_id, (row, col))
+    if cells_to_color:
+        print(f"[落子] {get_display_name(player_id)} 在 ({row},{col}) 形成三连")
+        print(f"[染色] 准备染色 {len(cells_to_color)} 格: {cells_to_color}")
+        apply_color(game["board"], player_id, cells_to_color)
+
+    game["turn_count"] += 1
+    game["current_player_idx"] = 1 - game["current_player_idx"]
+    game["last_update"] = time.time()
+
+    if is_board_full(game["board"]):
+        game["game_over"] = True
+        game["ai_thinking"] = False
+        scores = calculate_score(
+            game["board"],
+            game["players"][0],
+            game["players"][1]
+        )
+        game["winner"] = determine_winner(
+            scores,
+            game["players"][0],
+            game["players"][1]
+        )
+        print(f"[游戏结束] 房间 {room_id}，获胜者: {get_display_name(game['winner'])}")
+
+
+def _schedule_ai_move(room_id: str, delay_seconds: float = 0.45) -> None:
+    """在后台线程中非阻塞地执行 AI 思考并落子。"""
+    def worker():
+        if delay_seconds > 0:
+            time.sleep(delay_seconds)
+
+        with data_lock:
+            game = GAMES.get(room_id)
+            if not game or game["game_over"] or not game.get("is_ai_game"):
+                return
+            ai_id = game.get("ai_id")
+            if game["players"][game["current_player_idx"]] != ai_id:
+                game["ai_thinking"] = False
+                return
+            opp_id = game["players"][1 - game["current_player_idx"]]
+            difficulty = game.get("ai_difficulty", "normal")
+            expected_turn = game["turn_count"]
+            board_snapshot = [[cell.copy() for cell in row] for row in game["board"]]
+
+        move = ai_choose_move(board_snapshot, ai_id, opp_id, difficulty)
+
+        with data_lock:
+            game = GAMES.get(room_id)
+            if not game:
+                return
+            game["ai_thinking"] = False
+            if (
+                game["game_over"]
+                or not game.get("is_ai_game")
+                or game["turn_count"] != expected_turn
+                or game["players"][game["current_player_idx"]] != ai_id
+                or move is None
+            ):
+                return
+            r, c = move
+            if game["board"][r][c]["occupied"] is not None:
+                return
+            _apply_move_locked(room_id, game, ai_id, r, c)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
 def create_game_state(creator_id: str) -> dict:
     """
     创建新游戏状态
@@ -65,7 +155,11 @@ def create_game_state(creator_id: str) -> dict:
         "winner": None,
         "turn_count": 0,
         "last_update": time.time(),
-        "resigned_player": None  # 认输的玩家ID
+        "resigned_player": None,  # 认输的玩家ID
+        "is_ai_game": False,
+        "ai_difficulty": None,
+        "ai_id": None,
+        "ai_thinking": False,
     }
 
 def cleanup_old_rooms():
@@ -159,6 +253,52 @@ def create_room():
         "success": True,
         "room_id": room_id,
         "role": "player1"
+    })
+
+
+@app.route('/api/room/create-ai', methods=['POST'])
+def create_ai_room():
+    """
+    创建人机对战房间（立即开局）
+
+    Request Body:
+        { "difficulty": "easy" | "normal" | "hard", "player_side": "black" | "white" }
+    """
+    user_id = get_user_id_from_cookie()
+
+    if not user_id or user_id not in USERS:
+        return jsonify({"success": False, "msg": "请先登录"}), 401
+
+    data = request.get_json(silent=True) or {}
+    difficulty = normalize_difficulty(data.get("difficulty", "normal"))
+    player_side = (data.get("player_side") or "black").strip().lower()
+    if player_side not in ("black", "white"):
+        player_side = "black"
+
+    ai_id = ai_user_id(difficulty)
+    should_ai_move_first = (player_side == "white")
+
+    with data_lock:
+        room_id = generate_room_id()
+        game = create_game_state(user_id)
+        game["players"] = [ai_id, user_id] if should_ai_move_first else [user_id, ai_id]
+        game["started"] = True
+        game["is_ai_game"] = True
+        game["ai_difficulty"] = difficulty
+        game["ai_id"] = ai_id
+        game["ai_thinking"] = should_ai_move_first
+        game["last_update"] = time.time()
+        GAMES[room_id] = game
+        print(f"[人机] 创建房间 {room_id}，玩家: {USERS[user_id]} ({player_side}) vs {ai_nickname(difficulty)}")
+
+    if should_ai_move_first:
+        _schedule_ai_move(room_id)
+
+    return jsonify({
+        "success": True,
+        "room_id": room_id,
+        "role": "player2" if should_ai_move_first else "player1",
+        "difficulty": difficulty,
     })
 
 @app.route('/api/room/join', methods=['POST'])
@@ -263,9 +403,9 @@ def get_game_state(room_id: str):
                 game["players"][1]
             )
         
-        # 构建昵称映射（包含观众）
+        # 构建昵称映射（包含观众与 AI）
         all_user_ids = game["players"] + game.get("spectators", [])
-        nicknames = {uid: USERS.get(uid, "未知玩家") for uid in all_user_ids}
+        nicknames = {uid: get_display_name(uid) for uid in all_user_ids}
 
     return jsonify({
         "success": True,
@@ -278,7 +418,10 @@ def get_game_state(room_id: str):
         "winner": game["winner"],
         "turn_count": game["turn_count"],
         "resigned_player": game.get("resigned_player"),
-        "spectators": game.get("spectators", [])
+        "spectators": game.get("spectators", []),
+        "is_ai_game": game.get("is_ai_game", False),
+        "ai_difficulty": game.get("ai_difficulty"),
+        "ai_thinking": game.get("ai_thinking", False),
     })
 
 @app.route('/api/game/<room_id>/move', methods=['POST'])
@@ -329,53 +472,20 @@ def make_move(room_id: str):
         # 位置检查
         if game["board"][row][col]["occupied"] is not None:
             return jsonify({"success": False, "msg": "该位置已被占据"}), 400
-# ===== 执行落子逻辑 =====
-        
-        # 1. 占据格子并记录落子序号
-        game["board"][row][col]["occupied"] = user_id
-        game["board"][row][col]["move_number"] = game["turn_count"] + 1
-        
-# 2. 检查三连并染色
-        cells_to_color = check_three_in_line(game["board"], user_id, (row, col))
-        if cells_to_color:
-            # 染色前记录日志
-            print(f"[落子] {USERS[user_id]} 在 ({row},{col}) 形成三连")
-            print(f"[染色] 准备染色 {len(cells_to_color)} 格: {cells_to_color}")
-            
-            # 执行染色
-            apply_color(game["board"], user_id, cells_to_color)
-            
-            # 染色后验证（调试用）
-            occupied_by_opponent = []
-            for cr, cc in cells_to_color:
-                cell = game["board"][cr][cc]
-                # 找出染色区域内对方的棋子
-                opponent_id = game["players"][1 - game["current_player_idx"]]
-                if cell["occupied"] == opponent_id:
-                    occupied_by_opponent.append((cr, cc))
-            
-            if occupied_by_opponent:
-                print(f"[染色] 染色区域包含 {len(occupied_by_opponent)} 个对方棋子: {occupied_by_opponent}")
-                print(f"[染色] 这些格子的棋子保持不变，只有背景色改变")
-        # 3. 更新回合
-        game["turn_count"] += 1
-        game["current_player_idx"] = 1 - game["current_player_idx"]  # 切换玩家
-        game["last_update"] = time.time()
-        
-        # 4. 检查游戏是否结束
-        if is_board_full(game["board"]):
-            game["game_over"] = True
-            scores = calculate_score(
-                game["board"],
-                game["players"][0],
-                game["players"][1]
-            )
-            game["winner"] = determine_winner(
-                scores,
-                game["players"][0],
-                game["players"][1]
-            )
-            print(f"[游戏结束] 房间 {room_id}，获胜者: {USERS.get(game['winner'], '平局')}")
+
+        # 执行落子与染色
+        _apply_move_locked(room_id, game, user_id, row, col)
+
+        trigger_ai = (
+            not game["game_over"]
+            and game.get("is_ai_game")
+            and game["players"][game["current_player_idx"]] == game.get("ai_id")
+        )
+        if trigger_ai:
+            game["ai_thinking"] = True
+
+    if trigger_ai:
+        _schedule_ai_move(room_id)
     
     return jsonify({"success": True, "msg": "落子成功"})
 
@@ -406,6 +516,7 @@ def resign(room_id: str):
         
         # 设置认输
         game["game_over"] = True
+        game["ai_thinking"] = False
         game["resigned_player"] = user_id
         
         # 对手获胜

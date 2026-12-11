@@ -30,6 +30,7 @@
             <div class="actions">
                 <button onclick="createRoom()">创建房间</button>
                 <button onclick="showJoinRoomInput()">加入房间</button>
+                <button onclick="showAiGameModal()">人机对战</button>
                 <button onclick="showSpectateRoomInput()">旁观房间</button>
             </div>
         </div>
@@ -96,6 +97,45 @@
             <br>
             <button onclick="spectateRoom()">进入旁观</button>
             <button onclick="hideModal('spectate-room-modal')">取消</button>
+        </div>
+    </div>
+
+    <!-- ============ 人机对战模态框 ============ -->
+    <div id="ai-game-modal" class="modal">
+        <div class="modal-content">
+            <h2>人机对战</h2>
+            <div class="ai-option-group">
+                <label class="ai-option-label">AI 难度</label>
+                <div class="ai-radio-row">
+                    <label class="ai-radio-pill">
+                        <input type="radio" name="ai-difficulty" value="easy">
+                        <span>简单</span>
+                    </label>
+                    <label class="ai-radio-pill">
+                        <input type="radio" name="ai-difficulty" value="normal" checked>
+                        <span>普通</span>
+                    </label>
+                    <label class="ai-radio-pill">
+                        <input type="radio" name="ai-difficulty" value="hard">
+                        <span>困难</span>
+                    </label>
+                </div>
+            </div>
+            <div class="ai-option-group">
+                <label class="ai-option-label">执子顺序</label>
+                <div class="ai-radio-row">
+                    <label class="ai-radio-pill">
+                        <input type="radio" name="ai-side" value="black" checked>
+                        <span>执黑（先手）</span>
+                    </label>
+                    <label class="ai-radio-pill">
+                        <input type="radio" name="ai-side" value="white">
+                        <span>执白（后手）</span>
+                    </label>
+                </div>
+            </div>
+            <button onclick="startAiGame()">开始对战</button>
+            <button onclick="hideModal('ai-game-modal')">取消</button>
         </div>
     </div>
 

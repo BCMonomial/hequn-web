@@ -62,6 +62,7 @@ function getCookie(name) {
 
 /**
  * 页面加载时的初始化
+ */
 window.onload = function() {
     // 默认显示大厅页面
     showPage('lobby-page');
@@ -113,7 +114,6 @@ window.onload = function() {
         updateLoginStatus('请输入昵称登录', false);
         showPage('lobby-page');
     }
-};
 };
 
 
@@ -316,6 +316,64 @@ document.getElementById('room-id-input')?.addEventListener('keypress', function(
 });
 
 /**
+ * 显示人机对战设置模态框
+ */
+function showAiGameModal() {
+    if (!myUserId) {
+        showMessage('请先登录', 'error');
+        document.getElementById('nickname-input').focus();
+        return;
+    }
+    showModal('ai-game-modal');
+}
+
+/**
+ * 创建人机对战房间并立即开局
+ */
+function startAiGame() {
+    if (!myUserId) {
+        showMessage('请先登录', 'error');
+        hideModal('ai-game-modal');
+        document.getElementById('nickname-input').focus();
+        return;
+    }
+
+    const diffEl = document.querySelector('input[name="ai-difficulty"]:checked');
+    const sideEl = document.querySelector('input[name="ai-side"]:checked');
+    const difficulty = diffEl ? diffEl.value : 'normal';
+    const playerSide = sideEl ? sideEl.value : 'black';
+
+    fetch('/api/room/create-ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ difficulty: difficulty, player_side: playerSide })
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (data.success) {
+            currentRoomId = data.room_id;
+            myRole = data.role;
+            myPlayerIndex = data.role === 'player1' ? 0 : 1;
+            hideModal('ai-game-modal');
+            showPage('game-page');
+            startPolling();
+            showMessage('人机对局开始！', 'success');
+        } else {
+            showMessage(data.msg, 'error');
+            if (data.msg && data.msg.includes('登录')) {
+                hideModal('ai-game-modal');
+                updateLoginStatus('登录已失效，请重新登录', false);
+                document.getElementById('nickname-input').focus();
+            }
+        }
+    })
+    .catch(err => {
+        console.error('创建人机对局失败:', err);
+        showMessage('创建人机对局失败', 'error');
+    });
+}
+
+/**
  * 显示旁观房间输入框
  */
 function showSpectateRoomInput() {
@@ -484,12 +542,23 @@ function updateGameUI(state) {
             turnIndicator.innerHTML = `<span style="color: #3498db;">旁观模式</span> - 轮到 ${currentPlayerNick}`;
         } else if (isMyTurn) {
             turnIndicator.innerHTML = `<span class="current-turn">轮到你了！</span>`;
+        } else if (state.ai_thinking) {
+            turnIndicator.innerHTML = `<span class="ai-thinking">${currentPlayerNick} 正在思考...</span>`;
         } else {
             turnIndicator.textContent = `等待 ${currentPlayerNick} 落子...`;
         }
     }
     // 渲染棋盘
     renderBoard(board, players);
+
+    // AI 思考期间短暂加密刷新，落子后更快呈现
+    if (state.status === 'playing' && state.ai_thinking) {
+        setTimeout(() => {
+            if (currentRoomId && gameState && gameState.ai_thinking) {
+                updateGameState();
+            }
+        }, 450);
+    }
 }
 
 /**
@@ -685,6 +754,7 @@ function backToLobby() {
     hideModal('result-modal');
     hideModal('join-room-modal');
     hideModal('spectate-room-modal');
+    hideModal('ai-game-modal');
     stopPolling();
     currentRoomId = null;
     myPlayerIndex = null;
